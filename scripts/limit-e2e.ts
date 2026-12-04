@@ -114,6 +114,14 @@ await ev(`__app.endGame(); true`)
 await sleep(2200)
 check("no nudge after opting out", !(await nudge()).shown, "")
 
+// 3c. First time at the daily amount (no choice yet): remind-or-lock question. Screenshot only.
+await ev(`localStorage.removeItem('bp_limit_on'); __app.showNudge('daily'); true`)
+await sleep(400)
+const d0 = await nudge()
+check("daily question asks remind or hard limit", d0.shown && d0.primary === "Just remind me", d0)
+await shotsBothModes("nudge-daily")
+await click("nudge-primary")
+
 // 4. Rolling daily window (40 s in any 60 s): seed play spread over the last minute.
 await fresh(`const n = Date.now(); localStorage.setItem('bp_limit_log', JSON.stringify([[n-58000,n-43000],[n-37000,n-22000],[n-16000,n-6000]]))`)
 const s5 = await state()

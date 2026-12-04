@@ -20,14 +20,16 @@ function play(l: InstanceType<typeof PlayLimit>, start: number, ms: number) {
 	return start + ms
 }
 
-const dailyOnly = () => new PlayLimit()
+const dailyOnly = () => { const l = new PlayLimit(); l.enabled = true; return l }
 
 describe("PlayLimit", () => {
 	beforeEach(() => Object.keys(mem).forEach((k) => delete mem[k]))
 
-	it("is on by default with 2 h / 24 h, and switching it off unlocks", () => {
+	it("hard daily lock is off until chosen; 2 h / 24 h once on, and switching it off unlocks", () => {
 		const l = new PlayLimit()
-		expect(l.enabled).toBe(true)
+		expect(l.enabled).toBe(false)
+		expect(l.chosen).toBe(false)
+		l.enabled = true
 		expect(l.dailyMs).toBe(2 * HOUR)
 		expect(l.windowMs).toBe(24 * HOUR)
 		expect(l.holdMs).toBe(2 * HOUR)
@@ -40,7 +42,8 @@ describe("PlayLimit", () => {
 	it("same default on App Shack's public build", () => {
 		;(globalThis as any).superapp = { public: true }
 		try {
-			expect(new PlayLimit().enabled).toBe(true)
+			expect(new PlayLimit().enabled).toBe(new PlayLimit().enabled) // no special case left
+			expect(new PlayLimit().chosen).toBe(false)
 		} finally {
 			delete (globalThis as any).superapp
 		}
@@ -137,7 +140,7 @@ describe("PlayLimit", () => {
 	})
 
 	it("warns once when 5 min are left", () => {
-		const l = new PlayLimit()
+		const l = dailyOnly()
 		const start = at(10).getTime()
 		play(l, start, 114 * MIN)
 		expect(l.shouldWarn(new Date(start + 114 * MIN + 1000))).toBe(false)

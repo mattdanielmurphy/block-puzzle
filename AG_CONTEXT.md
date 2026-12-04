@@ -60,7 +60,7 @@
 ## Play limits and nudges (2026-11-23; reworked 2026-11-27 and 2026-12-03)
 - `src/playLimit.ts` + `src/nudge.ts`. **Same defaults in App Shack and the App Store app** (Matt, 2026-12-03); the old "off on App Shack's public build" exception is gone.
 - **No night lock, no session lock** (Matt, 2026-12-03: gentle instead). What remains:
-  - **Daily lock, rolling**: at most 2 h of play in any 24 h; reopens when enough old play leaves the window to give back `limit.reopenMinutes` (10). Stored in `bp_limit_reopen`. Settings → "Play limits" switches it off per device.
+  - **Daily, rolling: a choice, not a default** (Matt, 2026-12-03): the first time a player reaches 2 h in any 24 h, a nudge asks "Just remind me" or "Hold me to 2 h a day" (`bp_limit_on` = "false"/"true"; unset = not asked yet, no lock). Remind = a "That's 2 h today" nudge at most once per 24 h (if nudges are on). Hard = the lock: reopens when enough old play leaves the window to give back `limit.reopenMinutes` (10), `bp_limit_reopen`. Settings → "Hard daily limit" flips it.
   - **Promise lock**: a nudge's "One more game" → "Want me to hold you to that?" → "Hold me to it" arms `bp_limit_promise`; the next game is the promised one; when it ends (or is quit after a move) the game closes for `limit.holdHours` (2), `bp_limit_hold`. Applies even with Play limits off (the player asked for it).
 - **Nudges** (`src/nudge.ts`), only on the game-over screen (1.4 s after), never mid-run:
   - Break: after `limit.sessionMinutes` (30) in a row, "Time for a little break?", then at growing gaps of more play (`nudge.firstGapMinutes` 15 × `nudge.gapGrowth` 1.5: 15, 22, 34… min).

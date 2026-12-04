@@ -79,9 +79,14 @@ export class PlayLimit {
 		for (const k of OLD_KEYS) store(k, null)
 	}
 
+	/** Hard daily lock on? Off until the player picks it: the first time they reach the daily amount, a nudge
+	 *  asks "just remind me" or "hold me to it" (Matt, 2026-12-03). Same default everywhere, App Shack included. */
 	get enabled() {
-		// Same default everywhere, App Shack's public build included (Matt, 2026-12-03).
-		return store(K_ON) !== "false"
+		return store(K_ON) === "true"
+	}
+	/** True once the player has picked (either way), so the first-time question isn't asked again. */
+	get chosen() {
+		return store(K_ON) !== null
 	}
 	set enabled(v: boolean) {
 		store(K_ON, String(v))

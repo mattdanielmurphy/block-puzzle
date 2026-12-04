@@ -1003,7 +1003,7 @@ class GameApp {
 		if (toggle) {
 			toggle.checked = limit.enabled
 			toggle.addEventListener("change", () => {
-				if (!toggle.checked && !confirm("Turn off the play limits on this device?")) {
+				if (!toggle.checked && !confirm("Turn off the hard daily limit? You'll still get a gentle reminder.")) {
 					toggle.checked = true
 					return
 				}
@@ -1148,6 +1148,15 @@ class GameApp {
 		card.setAttribute("data-step", step)
 		card.setAttribute("data-kind", this.nudgeKind)
 		const nb = (t: string) => t.replace(/ (\S+)$/, "\u00a0$1") // no lone last word
+		if (this.nudgeKind === "daily" && step === "ask") {
+			title.textContent = `That's ${formatDuration(this.playLimit.dailyMs)} today`
+			msg.textContent = nb(this.playLimit.chosen
+				? `You've played ${formatDuration(this.playLimit.dailyMs)} in the last ${this.playLimit.windowText(true)}. Maybe call it a day?`
+				: `You've played ${formatDuration(this.playLimit.dailyMs)} in the last ${this.playLimit.windowText(true)}. Want a gentle reminder like this, or a hard limit?`)
+			primary.textContent = this.playLimit.chosen ? "Call it a day" : "Just remind me"
+			secondary.textContent = this.playLimit.chosen ? "One more game" : `Hold me to ${formatDuration(this.playLimit.dailyMs)} a day`
+			return
+		}
 		if (step === "hold") {
 			title.textContent = "Want me to hold you to that?"
 			const h = this.playLimit.holdMs / 3_600_000
@@ -1179,6 +1188,12 @@ class GameApp {
 			document.getElementById("settings-btn")?.addEventListener("click", () => (toggle.checked = this.nudges.enabled))
 		}
 		document.getElementById("nudge-primary")?.addEventListener("click", () => {
+			if (this.nudgeKind === "daily" && card?.getAttribute("data-step") === "ask" && !this.playLimit.chosen) {
+				this.playLimit.enabled = false // "Just remind me": remembered, no lock
+				this.hideNudge()
+				this.showLimitToast("Got it. Just reminders. You can switch to a hard limit in Settings.")
+				return
+			}
 			if (card?.getAttribute("data-step") === "hold") {
 				this.playLimit.promise = "armed"
 				this.hideNudge()
@@ -1193,10 +1208,20 @@ class GameApp {
 				this.hideNudge()
 				return
 			}
+			if (this.nudgeKind === "daily" && !this.playLimit.chosen) {
+				// "Hold me to 2 h a day": hard lock from now on; it lands at the next game.
+				this.playLimit.enabled = true
+				this.hideNudge()
+				const t = document.getElementById("limit-toggle") as HTMLInputElement | null
+				if (t) t.checked = true
+				this.limitCheck()
+				return
+			}
 			this.setNudgeStep("hold")
 		})
 		document.getElementById("nudge-never")?.addEventListener("click", () => {
 			this.nudges.enabled = false
+			if (!this.playLimit.chosen) this.playLimit.enabled = false // answers the daily question too: no lock
 			if (toggle) toggle.checked = false
 			this.hideNudge()
 			this.showLimitToast("Got it. You can turn nudges back on in Settings.")

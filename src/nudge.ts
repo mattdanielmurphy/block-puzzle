@@ -11,8 +11,9 @@ import { tweak } from "./tweaks"
 
 const K_OFF = "bp_nudge_off"
 const K_STATE = "bp_nudge_state"
+const K_DAILY = "bp_nudge_daily"
 
-export type NudgeKind = "break" | "bedtime"
+export type NudgeKind = "break" | "bedtime" | "daily"
 
 type State = { session: number; count: number; lastPlayed: number; bedtime: boolean }
 
@@ -91,6 +92,12 @@ export class Nudges {
 
 	/** Which nudge is due now, if any. */
 	due(now = new Date()): NudgeKind | null {
+		// Daily amount reached without the hard lock: the first time asks remind-or-lock (even with nudges off,
+		// it's a one-time question); after that a reminder at most once per window, if nudges are on.
+		if (!this.limit.enabled && this.limit.playedMs(now) >= this.limit.dailyMs) {
+			const last = Number(get(K_DAILY)) || 0
+			if (!this.limit.chosen || (this.enabled && now.getTime() - last >= this.limit.windowMs)) return "daily"
+		}
 		if (!this.enabled || !this.limit.sessionStartMs(now)) return null
 		if (this.limit.sessionPlayedMs(now) < this.nextAt(now)) return null
 		return this.isLate(now) ? "bedtime" : "break"
@@ -98,6 +105,10 @@ export class Nudges {
 
 	/** Call once a nudge is on screen. */
 	shown(kind: NudgeKind, now = new Date()) {
+		if (kind === "daily") {
+			set(K_DAILY, String(now.getTime()))
+			return
+		}
 		const s = this.state(now)
 		s.count++
 		s.lastPlayed = this.limit.sessionPlayedMs(now)

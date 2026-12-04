@@ -80,6 +80,21 @@ describe("Nudges", () => {
 		expect(n.due(new Date(t))).toBe("bedtime")
 	})
 
+	it("daily: first time at 2 h asks; 'just remind me' → reminder once per 24 h; hard limit → no nudge, a lock", () => {
+		const { l, n } = setup()
+		n.enabled = false // even with nudges off, the one-time question comes
+		let t = play(l, at(8).getTime(), 2 * 60 * MIN + MIN)
+		expect(n.due(new Date(t))).toBe("daily")
+		n.shown("daily", new Date(t))
+		l.enabled = false // just remind me
+		expect(n.due(new Date(t))).toBe(null) // nudges off → no more reminders
+		n.enabled = true
+		expect(n.due(new Date(t + MIN))).not.toBe("daily")
+		l.enabled = true // hold me to it
+		expect(n.due(new Date(t))).not.toBe("daily")
+		expect(l.state(new Date(t)).locked).toBe(true)
+	})
+
 	it("never tell me again: silent for good, Settings can turn it back on", () => {
 		const { l, n } = setup()
 		const t = play(l, at(14).getTime(), 40 * MIN)
