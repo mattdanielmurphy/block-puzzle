@@ -16,6 +16,7 @@ import { sound } from "./audio"
 import { tweak } from "./tweaks"
 import { DragHaptics, bestPlacement } from "./ui/dragFeel"
 import { PlayLimit, formatClock, formatDuration, lockLandsNow } from "./playLimit"
+import { Nudges, type NudgeKind } from "./nudge"
 import { SHOTS, runDemo } from "./demo"
 import { inject } from "@vercel/analytics"
 
@@ -234,6 +235,10 @@ class GameApp {
 
 	// Play limits: rolling daily + session (per device, see src/playLimit.ts)
 	private playLimit = new PlayLimit()
+	// Gentle break / bedtime nudges between games (src/nudge.ts)
+	private nudges = new Nudges(this.playLimit)
+	private nudgeTimer: any = null
+	private showLimitToast: (text: string) => void = () => {}
 	private limitLocked = false
 	private limitDeferred = false
 	private limitFirstCheck = true
@@ -1021,6 +1026,8 @@ class GameApp {
 				toastTimer = setTimeout(() => toast.classList.add("hidden"), 700)
 			}, 4000)
 		}
+		this.showLimitToast = showToast
+		this.initNudgeCard()
 
 		const check = () => {
 			const now = new Date()
@@ -1042,8 +1049,8 @@ class GameApp {
 					if (!this.limitDeferred) {
 						this.limitDeferred = true
 						showToast(
-							st.reason === "session"
-								? "Last game for now: finish this one, then take a breather"
+							st.reason === "promise"
+								? "That was your one more game. Nice."
 								: `That's your ${formatDuration(limit.dailyMs)} for the day: finish this game`
 						)
 					}
@@ -1060,18 +1067,19 @@ class GameApp {
 					this.lockedPointer?.release()
 					this.settingsModal?.hide()
 					this.leaderboardModal?.hide()
+					this.hideNudge()
 					this.pauseGame()
 					this.saveGameState()
 					overlay?.classList.remove("hidden")
 				}
-				const session = st.reason === "session"
+				const promise = st.reason === "promise"
 				overlay?.setAttribute("data-reason", st.reason)
 				const title = document.getElementById("limit-title")
-				if (title) title.textContent = session ? "Take a breather" : "That's plenty for today"
+				if (title) title.textContent = promise ? "You said one more" : "That's plenty for today"
 				const msg = document.getElementById("limit-message")
 				if (msg)
-					msg.textContent = session
-						? `That's ${formatDuration(limit.sessionMs)} in a row. Stretch, look away from the screen, come back\u00a0fresh.`
+					msg.textContent = promise
+						? "And you kept it. Go do something nice; the blocks will\u00a0wait."
 						: `You've played ${formatDuration(limit.dailyMs)} in the last ${limit.windowText(true)}. Nice work.`
 				const time = document.getElementById("limit-reopen-time")
 				if (time) time.textContent = formatClock(st.reopenAt)
@@ -1088,12 +1096,7 @@ class GameApp {
 				this.limitLocked = false
 				overlay?.classList.add("hidden")
 			}
-			if (limit.enabled && limit.shouldWarn(now))
-				showToast(
-					st.reason === "session"
-						? `${formatDuration(st.remainingMs)} left before a breather`
-						: `${formatDuration(st.remainingMs)} of Don Blocko left for the day`
-				)
+			if (limit.enabled && limit.shouldWarn(now)) showToast(`${formatDuration(st.remainingMs)} of Don Blocko left for the day`)
 		}
 		this.limitCheck = check
 		// First check after the constructor finishes: locking needs the rest of the game set up
@@ -1103,7 +1106,114 @@ class GameApp {
 		document.addEventListener("visibilitychange", check)
 	}
 
+	/** A run just ended: keep a "one more game" promise, or show a nudge if one is due. */
+	private onGameEnded() {
+		if (this.playLimit.promise === "playing") {
+			this.playLimit.keepPromise()
+			this.limitCheck() // deferred: the lock lands when they tap Try Again (they see their score first)
+			return
+		}
+		clearTimeout(this.nudgeTimer)
+		// Let the game-over screen land first.
+		this.nudgeTimer = setTimeout(() => {
+			if (!this.engine.isGameOver || this.limitLocked || this.limitDeferred) return
+			const kind = this.nudges.due()
+			if (kind) this.showNudge(kind)
+		}, 1400)
+	}
+
+	private nudgeKind: NudgeKind = "break"
+
+	private showNudge(kind: NudgeKind) {
+		const card = document.getElementById("nudge-card")
+		if (!card) return
+		this.nudgeKind = kind
+		this.nudges.shown(kind)
+		this.setNudgeStep("ask")
+		card.classList.remove("hidden")
+	}
+
+	private hideNudge() {
+		clearTimeout(this.nudgeTimer)
+		document.getElementById("nudge-card")?.classList.add("hidden")
+	}
+
+	private setNudgeStep(step: "ask" | "hold") {
+		const card = document.getElementById("nudge-card")
+		const title = document.getElementById("nudge-title")
+		const msg = document.getElementById("nudge-message")
+		const primary = document.getElementById("nudge-primary")
+		const secondary = document.getElementById("nudge-secondary")
+		if (!card || !title || !msg || !primary || !secondary) return
+		card.setAttribute("data-step", step)
+		card.setAttribute("data-kind", this.nudgeKind)
+		const nb = (t: string) => t.replace(/ (\S+)$/, "\u00a0$1") // no lone last word
+		if (step === "hold") {
+			title.textContent = "Want me to hold you to that?"
+			const h = this.playLimit.holdMs / 3_600_000
+			const hold = Number.isInteger(h) ? `${h} hour${h === 1 ? "" : "s"}` : formatDuration(this.playLimit.holdMs)
+			msg.textContent = nb(`You get one more game, then Don Blocko closes for ${hold}.`)
+			primary.textContent = "Hold me to it"
+			secondary.textContent = "No, just one more"
+			return
+		}
+		const played = formatDuration(this.playLimit.sessionPlayedMs())
+		if (this.nudgeKind === "bedtime") {
+			title.textContent = "It's getting late"
+			msg.textContent = nb(`It's ${formatClock(new Date())}. Sleep is good for high scores too.`)
+			primary.textContent = "Head to bed"
+		} else {
+			title.textContent = "Time for a little break?"
+			msg.textContent = nb(`You've played ${played} in a row. Stretch, get some water, rest your eyes for a bit.`)
+			primary.textContent = "Take a break"
+		}
+		secondary.textContent = "One more game"
+	}
+
+	private initNudgeCard() {
+		const card = document.getElementById("nudge-card")
+		const toggle = document.getElementById("nudge-toggle") as HTMLInputElement | null
+		if (toggle) {
+			toggle.checked = this.nudges.enabled
+			toggle.addEventListener("change", () => (this.nudges.enabled = toggle.checked))
+			document.getElementById("settings-btn")?.addEventListener("click", () => (toggle.checked = this.nudges.enabled))
+		}
+		document.getElementById("nudge-primary")?.addEventListener("click", () => {
+			if (card?.getAttribute("data-step") === "hold") {
+				this.playLimit.promise = "armed"
+				this.hideNudge()
+				this.showLimitToast("Deal. One more game, then a break.")
+				return
+			}
+			this.hideNudge()
+			this.showLimitToast(this.nudgeKind === "bedtime" ? "Good night. Your best score will keep." : "Good call. See you in a bit.")
+		})
+		document.getElementById("nudge-secondary")?.addEventListener("click", () => {
+			if (card?.getAttribute("data-step") === "hold") {
+				this.hideNudge()
+				return
+			}
+			this.setNudgeStep("hold")
+		})
+		document.getElementById("nudge-never")?.addEventListener("click", () => {
+			this.nudges.enabled = false
+			if (toggle) toggle.checked = false
+			this.hideNudge()
+			this.showLimitToast("Got it. You can turn nudges back on in Settings.")
+		})
+	}
+
 	restart() {
+		this.hideNudge()
+		// "One more game" promise: quitting the promised game early counts as that game.
+		const promise = this.playLimit.promise
+		if (promise === "playing" && this.firstBlockPlaced && !this.engine.isGameOver) {
+			this.playLimit.keepPromise()
+			this.limitDeferred = true
+		} else if (promise === "armed") {
+			this.playLimit.promise = "playing"
+			this.showLimitToast("One more game. Make it count.")
+		}
 		// A deferred play-limit lock lands here: once the fresh board is set up, check again (before any move).
 		if (this.limitDeferred) {
 			this.limitForce = true
@@ -2525,6 +2635,7 @@ class GameApp {
 
 	/** Game-over sound + haptic, then the new-best fanfare if this run beat the old best. */
 	private playGameOverCue() {
+		this.onGameEnded()
 		haptics.gameOver()
 		sound.gameOver()
 		if (this.priorBestScore > 0 && this.engine.score > this.priorBestScore) setTimeout(() => sound.newBest(), 900)

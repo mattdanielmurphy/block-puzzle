@@ -199,7 +199,7 @@
       "min": 5,
       "max": 180,
       "step": 5,
-      "note": "Session limit: minutes of play in a row before a breather"
+      "note": "Minutes of play in a row before the first 'Time for a little break?' nudge"
     },
     "limit.breakMinutes": {
       "value": 15,
@@ -207,7 +207,7 @@
       "min": 1,
       "max": 60,
       "step": 1,
-      "note": "A break this long ends the session; the session lock lifts after it"
+      "note": "A break this long ends the session (nudges start counting again)"
     },
     "limit.warnMinutes": {
       "value": 5,
@@ -215,7 +215,55 @@
       "min": 0,
       "max": 30,
       "step": 1,
-      "note": "Heads-up toast this many minutes before either limit"
+      "note": "Heads-up toast this many minutes before the daily limit"
+    },
+    "limit.holdHours": {
+      "value": 2,
+      "default": 2,
+      "min": 0.5,
+      "max": 12,
+      "step": 0.5,
+      "note": "'One more game' → 'Hold me to it': hours the game stays closed after that game"
+    },
+    "nudge.bedtimeMinutes": {
+      "value": 10,
+      "default": 10,
+      "min": 1,
+      "max": 60,
+      "step": 1,
+      "note": "Late at night: minutes of play before the first 'It's getting late' nudge"
+    },
+    "nudge.firstGapMinutes": {
+      "value": 15,
+      "default": 15,
+      "min": 5,
+      "max": 60,
+      "step": 5,
+      "note": "Minutes of more play between the first and second nudge"
+    },
+    "nudge.gapGrowth": {
+      "value": 1.5,
+      "default": 1.5,
+      "min": 1,
+      "max": 3,
+      "step": 0.1,
+      "note": "Each gap between nudges is this many times the one before"
+    },
+    "nudge.nightStartHour": {
+      "value": 0,
+      "default": 0,
+      "min": 0,
+      "max": 23,
+      "step": 1,
+      "note": "Bedtime nudges from this hour (0 = midnight)"
+    },
+    "nudge.nightEndHour": {
+      "value": 5,
+      "default": 5,
+      "min": 0,
+      "max": 23,
+      "step": 1,
+      "note": "Bedtime nudges until this hour"
     }
   }
 }

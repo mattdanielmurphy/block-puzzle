@@ -153,9 +153,16 @@
 							</label>
 						</div>
 						<div class="setting-item horizontal">
-							<label for="limit-toggle">Play limits<small id="limit-hint" class="setting-hint">30 min at a time, 2 h in any 24 h</small></label>
+							<label for="limit-toggle">Play limits<small id="limit-hint" class="setting-hint">2 h in any 24 h</small></label>
 							<label class="switch">
 								<input type="checkbox" id="limit-toggle" />
+								<span class="slider"></span>
+							</label>
+						</div>
+						<div class="setting-item horizontal">
+							<label for="nudge-toggle">Break &amp; bedtime nudges<small class="setting-hint">A gentle word after 30 min in a row, or late at&nbsp;night</small></label>
+							<label class="switch">
+								<input type="checkbox" id="nudge-toggle" />
 								<span class="slider"></span>
 							</label>
 						</div>
@@ -194,6 +201,17 @@
 					<span class="limit-reopen-in" id="limit-reopen-in"></span>
 				</div>
 				<p class="limit-saved">Your game is saved right where you left&nbsp;it.</p>
+			</div>
+		</div>
+		<div id="nudge-card" class="hidden" role="dialog" aria-modal="false" aria-labelledby="nudge-title" data-step="ask">
+			<div class="nudge-sheet">
+				<h2 id="nudge-title">Time for a little break?</h2>
+				<p id="nudge-message"></p>
+				<div class="nudge-actions">
+					<button id="nudge-primary" class="primary-btn">Take a break</button>
+					<button id="nudge-secondary" class="secondary-btn">One more game</button>
+				</div>
+				<button id="nudge-never" class="nudge-link">Never tell me this stuff again, I got&nbsp;it</button>
 			</div>
 		</div>
 		<div id="limit-toast" class="hidden" role="status"></div>

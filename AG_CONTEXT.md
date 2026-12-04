@@ -57,16 +57,21 @@
 - **Mac window**: `SceneDelegate.swift` `MacWindow` starts a 470×820 portrait window, centred, then remembers the player's size (`macWindowSize`). `UIRequiresFullScreen` is NO.
 - **Screenshot tour**: `VITE_SHOTS=1` build (or `?shots=1` in dev) plays a scripted tour (playing, line clear, pause, settings, game over) and restores localStorage after.
 - **Mac test build**: `ios/macdev.sh [shots]` builds `ios/tmp/BlockdokuDev.app` (bundle `ca.mattmurphy.blockdoku.dev`, so the real save is untouched); launch it in the background with `open -g` on that path.
-## Play limits (2026-11-23; reworked 2026-11-27)
-- `src/playLimit.ts`, **on for everyone by default** (Matt: "let's make these global limits"), off by default on App Shack's public build; Settings → "Play limits" switches it off per device (with a confirm).
-- **No night lock** (removed 2026-11-27, Matt: "Remove the nighttime block"). Two limits instead:
-  - **Daily, rolling**: at most 2 h of play in any 24 h (no fixed reset time). Once hit, it reopens when enough old play has left the window to give back `limit.reopenMinutes` (10) of play. The reopen time is stored (`bp_limit_reopen`) and moves later if a finishing game keeps playing.
-  - **Session**: 30 min of play in a row; a 15 min break ends the session, and the lock lifts when that break is done.
-- Play is stored as merged `[start, end]` segments in `bp_limit_log`, pruned to the window. Counts only time on screen, not paused, not game over; gaps over 2 s (sleep, background) aren't counted.
-- **Never interrupts a game** (Matt): if a lock comes due mid-run or on the game-over screen, a toast says it's the last game; the lock lands when the next game starts (`restart()`) or on app launch (`lockLandsNow()`).
-- Lock screen `#limit-overlay` (outside `#app`, fixed, z 1000): the guy asleep in his helmet, ZZZZ rising (`public/assets/faces-rest.png`, drawn by `scripts/faces/make_rest.py`), title by reason ("Take a breather" / "That's plenty for today"), reopen time + countdown, light/dark via `prefers-color-scheme`. Heads-up toast `limit.warnMinutes` before either limit. First check runs after the constructor (`setTimeout`): running it inline crashed launch while locked.
-- Knobs: `limit.*` in tweaks.json (dailyMinutes, windowHours, reopenMinutes, sessionMinutes, breakMinutes, warnMinutes). Test builds: `VITE_LIMIT_TEST="daily=40,window=60,session=6,break=5,reopen=5,warn=2"` (seconds) shortens everything and turns it on.
-- Checks: `bun x vitest run tests/playLimit.test.ts`; end-to-end `scripts/limit-e2e.ts` (headless Chrome via CDP; fakes 3 AM with a time-zone override; screenshots both lock screens light/dark to `tmp/limit-*.png`).
+## Play limits and nudges (2026-11-23; reworked 2026-11-27 and 2026-12-03)
+- `src/playLimit.ts` + `src/nudge.ts`. **Same defaults in App Shack and the App Store app** (Matt, 2026-12-03); the old "off on App Shack's public build" exception is gone.
+- **No night lock, no session lock** (Matt, 2026-12-03: gentle instead). What remains:
+  - **Daily lock, rolling**: at most 2 h of play in any 24 h; reopens when enough old play leaves the window to give back `limit.reopenMinutes` (10). Stored in `bp_limit_reopen`. Settings → "Play limits" switches it off per device.
+  - **Promise lock**: a nudge's "One more game" → "Want me to hold you to that?" → "Hold me to it" arms `bp_limit_promise`; the next game is the promised one; when it ends (or is quit after a move) the game closes for `limit.holdHours` (2), `bp_limit_hold`. Applies even with Play limits off (the player asked for it).
+- **Nudges** (`src/nudge.ts`), only on the game-over screen (1.4 s after), never mid-run:
+  - Break: after `limit.sessionMinutes` (30) in a row, "Time for a little break?", then at growing gaps of more play (`nudge.firstGapMinutes` 15 × `nudge.gapGrowth` 1.5: 15, 22, 34… min).
+  - Bedtime: playing between `nudge.nightStartHour`–`nightEndHour` (00:00–05:00): after `nudge.bedtimeMinutes` (10) of that session, "It's getting late", same growing gaps. Crossing midnight after a break nudge brings the first bedtime one sooner.
+  - A session = play since the last 15 min break (`limit.breakMinutes`); nudge counters (`bp_nudge_state`) reset with it.
+  - "Never tell me this stuff again, I got it" sets `bp_nudge_off`; Settings → "Break & bedtime nudges" turns them back on.
+- Play is logged as merged `[start, end]` segments in `bp_limit_log` (even with the limits off, for the nudges). Counts only time on screen, not paused or game over; gaps over 2 s don't count.
+- Never interrupts a game: a due lock shows a toast and lands at the next game (`restart()`) or on launch (`lockLandsNow()`).
+- Lock screen `#limit-overlay`: the guy asleep (`faces-rest.png`), title by reason ("That's plenty for today" / "You said one more"), reopen time + countdown, light/dark. Nudge card `#nudge-card` (bottom sheet over the game-over screen).
+- iPhone app URL scheme `blockdoku://` (2026-12-03) so App Shack can see the App Store app is installed and open it instead of its own copy.
+- Checks: `bun x vitest run tests/playLimit.test.ts tests/nudge.test.ts`; end-to-end `scripts/limit-e2e.ts` (headless Chrome, fakes 3 AM; header has the test-build command; screenshots to `tmp/limit-*.png`).
 - Changing the device clock gets around it; not handled.
 ## Leaderboard reset on every major release (project rule, Matt, 2026-11-25)
 - Matt: "every time there's a new major release, where we'll have big changes that affect scoring etc, we'll do a leaderboard reset because it wouldn't be fair otherwise."

@@ -1,13 +1,14 @@
-// Play limits (2026-11-23, reworked 2026-11-27).
-// On for every player by default (Matt, 2026-11-23: "let's make these global limits");
-// Settings can still switch it off on one device.
+// Play limits (2026-11-23, reworked 2026-11-27 and 2026-12-03).
+// On for every player by default (Matt, 2026-11-23: "let's make these global limits"), the same in
+// App Shack and the App Store app (Matt, 2026-12-03); Settings can still switch it off on one device.
 //
-// Two limits, no night lock (Matt, 2026-11-27: "Remove the nighttime block… a revolving 24 hr
-// limit as well as single session limit (30 mins?) but we never interrupt the player mid game"):
+// No night lock and no session lock any more: the 30 min session is a gentle nudge now (src/nudge.ts).
+// What can still lock:
 // - Daily: at most `dailyMs` of play in any rolling `windowMs` (2 h in 24 h). Once hit, it
 //   reopens when enough old play has dropped out of the window to give back `minGameMs`.
-// - Session: at most `sessionMs` of play in a row (30 min). A break of `breakMs` (15 min)
-//   ends the session; the lock lifts when that break is done.
+// - Promise: the player tapped "One more game" → "Hold me to it" on a nudge; after that game
+//   the game closes for `holdMs` (2 h). Applies even with the limits switched off (they asked).
+// A session = play since the last break of `breakMs` (15 min); nudges count from its start.
 // The caller (main.ts) only applies a lock between games.
 //
 // Counts time the game is on screen and not paused / over; gaps over 2 s don't count.
@@ -19,12 +20,14 @@ const K_ON = "bp_limit_on"
 const K_LOG = "bp_limit_log"
 const K_REOPEN = "bp_limit_reopen"
 const K_WARNED = "bp_limit_warned"
+const K_HOLD = "bp_limit_hold"
+const K_PROMISE = "bp_limit_promise"
 const OLD_KEYS = ["bp_limit_day", "bp_limit_ms", "bp_limit_warned_day"]
 
 /** Max gap between two ticks that still counts as play (and joins two segments). */
 const TICK_CAP = 2000
 
-export type LimitReason = "daily" | "session"
+export type LimitReason = "daily" | "promise"
 export type LimitState =
 	| { locked: false; remainingMs: number; reason: LimitReason }
 	| { locked: true; reason: LimitReason; reopenAt: Date }
@@ -47,6 +50,7 @@ export class PlayLimit {
 	breakMs: number
 	minGameMs: number
 	warnMs: number
+	holdMs: number
 	private last = 0
 
 	constructor() {
@@ -56,7 +60,8 @@ export class PlayLimit {
 		this.breakMs = tweak("limit.breakMinutes", 15) * 60_000
 		this.minGameMs = tweak("limit.reopenMinutes", 10) * 60_000
 		this.warnMs = tweak("limit.warnMinutes", 5) * 60_000
-		// Test builds: VITE_LIMIT_TEST="daily=40,window=300,session=20,break=10,reopen=5,warn=5" (seconds)
+		this.holdMs = tweak("limit.holdHours", 2) * 3_600_000
+		// Test builds: VITE_LIMIT_TEST="daily=40,window=300,session=20,break=10,reopen=5,warn=5,hold=8" (seconds)
 		// shortens everything and turns it on.
 		const test = import.meta.env.VITE_LIMIT_TEST as string | undefined
 		if (test) {
@@ -67,6 +72,7 @@ export class PlayLimit {
 			if (p.break) this.breakMs = Number(p.break) * 1000
 			if (p.reopen) this.minGameMs = Number(p.reopen) * 1000
 			if (p.warn) this.warnMs = Number(p.warn) * 1000
+			if (p.hold) this.holdMs = Number(p.hold) * 1000
 			this.enabled = true
 		}
 		this.minGameMs = Math.min(this.minGameMs, this.dailyMs)
@@ -74,11 +80,8 @@ export class PlayLimit {
 	}
 
 	get enabled() {
-		// App Shack's public build: off unless switched on in Settings (a stranger or Apple's reviewer
-		// playing for a while would think the game is broken).
-		const v = store(K_ON)
-		if ((globalThis as any).superapp?.public === true) return v === "true"
-		return v !== "false"
+		// Same default everywhere, App Shack's public build included (Matt, 2026-12-03).
+		return store(K_ON) !== "false"
 	}
 	set enabled(v: boolean) {
 		store(K_ON, String(v))
@@ -118,12 +121,23 @@ export class PlayLimit {
 		return sum
 	}
 
-	/** Call about once a second. `active` = game on screen, not paused, not over. */
+	/** Start (ms) of the current session's first stretch of play, or 0 if a break is happening now. */
+	sessionStartMs(now = new Date()) {
+		const t = now.getTime()
+		const segs = this.log()
+		if (!segs.length || t - segs[segs.length - 1][1] >= this.breakMs) return 0
+		let i = segs.length - 1
+		while (i > 0 && segs[i][0] - segs[i - 1][1] < this.breakMs) i--
+		return segs[i][0]
+	}
+
+	/** Call about once a second. `active` = game on screen, not paused, not over.
+	 *  Records play even with the limits off: the nudges count it too. */
 	tick(active: boolean, now = new Date()) {
 		const t = now.getTime()
 		const delta = this.last ? Math.min(Math.max(t - this.last, 0), TICK_CAP) : 0
 		this.last = t
-		if (!this.enabled || !active || delta <= 0) return
+		if (!active || delta <= 0) return
 		const segs = this.log().filter(([, b]) => b > t - this.windowMs)
 		const lastSeg = segs[segs.length - 1]
 		const start = t - delta
@@ -146,9 +160,31 @@ export class PlayLimit {
 		return new Date(t)
 	}
 
+	/** "One more game" promise: "armed" (tapped Hold me to it), "playing" (that game is on). */
+	get promise(): "armed" | "playing" | null {
+		const v = store(K_PROMISE)
+		return v === "armed" || v === "playing" ? v : null
+	}
+	set promise(v: "armed" | "playing" | null) {
+		store(K_PROMISE, v)
+	}
+	/** The promised game is over: close for `holdMs` from now. */
+	keepPromise(now = new Date()) {
+		this.promise = null
+		store(K_HOLD, String(now.getTime() + this.holdMs))
+	}
+
 	state(now = new Date()): LimitState {
-		if (!this.enabled) return { locked: false, remainingMs: Infinity, reason: "daily" }
 		const t = now.getTime()
+		let holdAt = Number(store(K_HOLD)) || 0
+		if (holdAt && holdAt <= t) {
+			store(K_HOLD, null)
+			holdAt = 0
+		}
+		if (!this.enabled) {
+			if (holdAt) return { locked: true, reason: "promise", reopenAt: new Date(holdAt) }
+			return { locked: false, remainingMs: Infinity, reason: "daily" }
+		}
 		// Daily: once hit, stays shut until enough comes back for a game (stored, so it holds across launches).
 		let dailyAt = Number(store(K_REOPEN)) || 0
 		if (dailyAt && dailyAt <= t) {
@@ -162,18 +198,13 @@ export class PlayLimit {
 			if (at > dailyAt) dailyAt = at
 			if (dailyAt > t) store(K_REOPEN, String(dailyAt))
 		}
-		const sessionLeft = this.sessionMs - this.sessionPlayedMs(now)
-		const segs = this.log()
-		const sessionAt = sessionLeft <= 0 && segs.length ? segs[segs.length - 1][1] + this.breakMs : 0
-		if (dailyAt > t || sessionAt > t) {
-			// Both hit: show the one that reopens later.
-			return dailyAt >= sessionAt
+		if (dailyAt > t || holdAt > t) {
+			// Both: show the one that reopens later.
+			return dailyAt >= holdAt
 				? { locked: true, reason: "daily", reopenAt: new Date(dailyAt) }
-				: { locked: true, reason: "session", reopenAt: new Date(sessionAt) }
+				: { locked: true, reason: "promise", reopenAt: new Date(holdAt) }
 		}
-		return dailyLeft <= sessionLeft
-			? { locked: false, remainingMs: dailyLeft, reason: "daily" }
-			: { locked: false, remainingMs: sessionLeft, reason: "session" }
+		return { locked: false, remainingMs: dailyLeft, reason: "daily" }
 	}
 
 	/** True once each time play gets within `warnMs` of a limit. */
@@ -196,7 +227,7 @@ export class PlayLimit {
 	}
 
 	describe() {
-		return `${formatDuration(this.sessionMs)} at a time, ${formatDuration(this.dailyMs)} in any ${this.windowText()}`
+		return `${formatDuration(this.dailyMs)} in any ${this.windowText()}`
 	}
 }
 

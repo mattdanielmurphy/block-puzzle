@@ -20,36 +20,27 @@ function play(l: InstanceType<typeof PlayLimit>, start: number, ms: number) {
 	return start + ms
 }
 
-/** A limit with the session limit out of the way, to test the daily one alone. */
-function dailyOnly() {
-	const l = new PlayLimit()
-	l.sessionMs = 99 * HOUR
-	return l
-}
+const dailyOnly = () => new PlayLimit()
 
 describe("PlayLimit", () => {
 	beforeEach(() => Object.keys(mem).forEach((k) => delete mem[k]))
 
-	it("is on by default with 2 h / 24 h and 30 min sessions, and switching it off unlocks", () => {
+	it("is on by default with 2 h / 24 h, and switching it off unlocks", () => {
 		const l = new PlayLimit()
 		expect(l.enabled).toBe(true)
 		expect(l.dailyMs).toBe(2 * HOUR)
 		expect(l.windowMs).toBe(24 * HOUR)
-		expect(l.sessionMs).toBe(30 * MIN)
-		expect(l.breakMs).toBe(15 * MIN)
-		const end = play(l, at(20).getTime(), 30 * MIN)
+		expect(l.holdMs).toBe(2 * HOUR)
+		const end = play(l, at(10).getTime(), 2 * HOUR)
 		expect(l.state(new Date(end)).locked).toBe(true)
 		l.enabled = false
 		expect(l.state(new Date(end)).locked).toBe(false)
 	})
 
-	it("off by default on App Shack's public build", () => {
+	it("same default on App Shack's public build", () => {
 		;(globalThis as any).superapp = { public: true }
 		try {
-			const l = new PlayLimit()
-			expect(l.enabled).toBe(false)
-			l.enabled = true
-			expect(l.enabled).toBe(true)
+			expect(new PlayLimit().enabled).toBe(true)
 		} finally {
 			delete (globalThis as any).superapp
 		}
@@ -62,29 +53,42 @@ describe("PlayLimit", () => {
 		expect(l.state(at(3, 11)).locked).toBe(false)
 	})
 
-	it("session: locks after 30 min in a row, lifts once the 15 min break is done", () => {
+	it("no session lock: 45 min in a row stays open", () => {
 		const l = new PlayLimit()
-		const end = play(l, at(14).getTime(), 30 * MIN)
-		const s = l.state(new Date(end))
-		expect(s.locked && s.reason).toBe("session")
-		if (s.locked) expect(s.reopenAt.getTime()).toBe(end + 15 * MIN)
-		expect(l.state(new Date(end + 14 * MIN)).locked).toBe(true)
-		const after = l.state(new Date(end + 15 * MIN))
-		expect(after.locked).toBe(false)
-		if (!after.locked) expect(after.remainingMs).toBe(30 * MIN)
+		const end = play(l, at(14).getTime(), 45 * MIN)
+		expect(l.state(new Date(end)).locked).toBe(false)
 	})
 
 	it("session: a short pause doesn't reset it, a 15 min break does", () => {
 		const l = new PlayLimit()
 		let t = play(l, at(14).getTime(), 20 * MIN)
-		t = play(l, t + 5 * MIN, 10 * MIN) // 5 min pause, then 10 more: 30 in this session
-		expect(l.state(new Date(t)).locked).toBe(true)
-		const l2 = new PlayLimit()
-		Object.keys(mem).forEach((k) => delete mem[k])
-		let u = play(l2, at(14).getTime(), 20 * MIN)
-		u = play(l2, u + 16 * MIN, 10 * MIN) // 16 min break: a new session with 10 min played
-		expect(l2.sessionPlayedMs(new Date(u))).toBeLessThan(11 * MIN)
-		expect(l2.state(new Date(u)).locked).toBe(false)
+		t = play(l, t + 5 * MIN, 10 * MIN)
+		expect(Math.abs(l.sessionPlayedMs(new Date(t)) - 30 * MIN)).toBeLessThanOrEqual(5000)
+		expect(l.sessionStartMs(new Date(t))).toBe(at(14).getTime())
+		let u = play(l, t + 16 * MIN, 10 * MIN) // 16 min break: a new session
+		expect(l.sessionPlayedMs(new Date(u))).toBeLessThan(11 * MIN)
+		expect(Math.abs(l.sessionStartMs(new Date(u)) - (t + 16 * MIN))).toBeLessThanOrEqual(2000) // first tick after a gap counts up to 2 s
+	})
+
+	it("promise: closes for 2 h after the promised game, even with limits off", () => {
+		const l = new PlayLimit()
+		l.enabled = false
+		l.promise = "armed"
+		expect(l.state(at(14)).locked).toBe(false)
+		l.promise = "playing"
+		l.keepPromise(at(14))
+		expect(l.promise).toBe(null)
+		const s = l.state(at(14, 1))
+		expect(s.locked && s.reason).toBe("promise")
+		if (s.locked) expect(s.reopenAt.getTime()).toBe(at(16).getTime())
+		expect(l.state(at(16)).locked).toBe(false)
+	})
+
+	it("tracks play with the limits off (for the nudges)", () => {
+		const l = new PlayLimit()
+		l.enabled = false
+		const end = play(l, at(14).getTime(), 10 * MIN)
+		expect(l.sessionPlayedMs(new Date(end))).toBeGreaterThan(9 * MIN)
 	})
 
 	it("daily: 2 h in any 24 h, reopens when old play drops out of the window", () => {
@@ -134,10 +138,10 @@ describe("PlayLimit", () => {
 
 	it("warns once when 5 min are left", () => {
 		const l = new PlayLimit()
-		const start = at(14).getTime()
-		play(l, start, 24 * MIN)
-		expect(l.shouldWarn(new Date(start + 24 * MIN + 1000))).toBe(false)
-		const t = play(l, start + 24 * MIN + 2000, MIN + 30_000)
+		const start = at(10).getTime()
+		play(l, start, 114 * MIN)
+		expect(l.shouldWarn(new Date(start + 114 * MIN + 1000))).toBe(false)
+		const t = play(l, start + 114 * MIN + 2000, MIN + 30_000)
 		expect(l.shouldWarn(new Date(t))).toBe(true)
 		expect(l.shouldWarn(new Date(t + 500))).toBe(false)
 	})

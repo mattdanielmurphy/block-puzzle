@@ -1619,3 +1619,68 @@ body.dev-mode {
 }
 #limit-toast.fade { opacity: 0; }
 .setting-hint { display: block; font-size: 0.75rem; opacity: 0.65; margin-top: 2px; }
+
+/* ── Nudges (2026-12-03): a gentle card over the game-over screen, never a lock.
+   Same tokens as the limit screen; sits low so the final score stays visible. */
+#nudge-card {
+    --lim-card: #0c0f26;
+    --lim-text: #e5e7ff;
+    --lim-muted: rgba(229, 231, 255, 0.66);
+    --lim-accent: #5fc9df;
+    --lim-line: rgba(95, 201, 223, 0.32);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 950;
+    display: flex;
+    justify-content: center;
+    padding: 0 16px calc(16px + var(--safe-area-bottom));
+    pointer-events: none;
+}
+@media (prefers-color-scheme: light) {
+    #nudge-card {
+        --lim-card: #f4f5ff;
+        --lim-text: #050815;
+        --lim-muted: rgba(5, 8, 21, 0.64);
+        --lim-accent: #1f8fa8;
+        --lim-line: rgba(31, 143, 168, 0.34);
+    }
+}
+#nudge-card.hidden { display: none; }
+.nudge-sheet {
+    width: min(380px, 100%);
+    padding: 22px 20px 14px;
+    border-radius: 22px;
+    background: var(--lim-card);
+    color: var(--lim-text);
+    border: 1px solid var(--lim-line);
+    text-align: center;
+    pointer-events: auto;
+    animation: nudge-up 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes nudge-up {
+    from { transform: translateY(24px); opacity: 0; }
+    to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .nudge-sheet { animation: none; } }
+#nudge-title { margin: 0 0 6px; font-size: 1.3rem; text-wrap: balance; color: var(--lim-text); }
+#nudge-message { margin: 0 0 16px; color: var(--lim-muted); line-height: 1.45; text-wrap: pretty; }
+.nudge-actions { display: flex; flex-direction: column; gap: 8px; }
+.nudge-actions button { width: 100%; margin: 0; }
+.nudge-actions button:active, .nudge-link:active { transform: scale(0.97); }
+.nudge-link {
+    margin-top: 10px;
+    padding: 8px;
+    border: 0;
+    background: none;
+    color: var(--lim-muted);
+    font: inherit;
+    font-size: 0.8rem;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+#nudge-card[data-step="hold"] .nudge-link { display: none; }
+#nudge-card[data-step="hold"] .nudge-sheet { padding-bottom: 20px; }
+#nudge-card .secondary-btn { color: var(--lim-text); border-color: var(--lim-line); background: transparent; }
